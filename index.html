@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>TV Test</title>
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    background: #0a1226; color: #f1ece0;
+    font-family: system-ui, "Segoe UI", Roboto, Arial, sans-serif;
+    font-size: min(1.45vw, 2.6vh); padding: 4vh 4vw;
+    display: grid; grid-template-columns: 34% 1fr; column-gap: 4vw;
+  }
+  h1 { font-size: 2.2em; line-height: 1.1; }
+  .left { display: flex; flex-direction: column; gap: 2vh; min-height: 0; }
+  .left p { color: #b3bad0; line-height: 1.4; }
+  canvas { width: min(24vw, 34vh); height: min(24vw, 34vh); align-self: center; }
+  .buttons { display: grid; gap: 1.4vh; }
+  button {
+    font: inherit; font-weight: 600; text-align: left; color: #f1ece0;
+    background: #17233f; border: 3px solid transparent; border-radius: .5em;
+    padding: .55em .9em; cursor: pointer;
+  }
+  button:focus { outline: none; border-color: #ff8a3c; background: #22325a; }
+  .rows { display: flex; flex-direction: column; justify-content: center; min-height: 0; }
+  .row {
+    display: grid; grid-template-columns: 30% 1fr; gap: 1.5vw;
+    padding: 1.05vh 0; border-bottom: 1px solid #22304f;
+  }
+  .row span:first-child { color: #b3bad0; }
+  .row span:last-child { font-weight: 600; overflow-wrap: anywhere; }
+  .good { color: #7fe0a8; }
+  .bad { color: #ff9b85; }
+</style>
+</head>
+<body>
+<div class="left">
+  <h1>TV test</h1>
+  <p>Press each button with your remote. Then press the arrows, OK and any colour buttons. Take one photo at the end.</p>
+  <canvas id="orb" width="360" height="360"></canvas>
+  <div class="buttons">
+    <button id="bSound">1. Play a sound</button>
+    <button id="bVoice">2. Speak to me</button>
+    <button id="bFull">3. Go full screen</button>
+  </div>
+</div>
+<div class="rows" id="rows"></div>
+
+<script>
+var rows = {};
+function show(name, text, state) {
+  if (!rows[name]) {
+    var row = document.createElement('div');
+    var label = document.createElement('span');
+    var value = document.createElement('span');
+    row.className = 'row';
+    label.textContent = name;
+    row.appendChild(label);
+    row.appendChild(value);
+    document.getElementById('rows').appendChild(row);
+    rows[name] = value;
+  }
+  rows[name].textContent = text;
+  rows[name].className = state === undefined ? '' : state ? 'good' : 'bad';
+}
+
+var chrome = navigator.userAgent.match(/Chrome\/(\d+)/);
+show('Browser', chrome ? 'Chrome ' + chrome[1] : 'Unknown');
+function screenSize() {
+  show('Page size', innerWidth + ' x ' + innerHeight + ', scale ' + devicePixelRatio);
+}
+screenSize();
+addEventListener('resize', screenSize);
+
+show('Animation', 'Measuring...');
+show('3D graphics', 'Checking...');
+try {
+  var gl = document.createElement('canvas').getContext('webgl2') ||
+           document.createElement('canvas').getContext('webgl');
+  if (gl) {
+    var info = gl.getExtension('WEBGL_debug_renderer_info');
+    show('3D graphics', info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'Yes', true);
+  } else {
+    show('3D graphics', 'Not available', false);
+  }
+} catch (e) { show('3D graphics', 'Not available', false); }
+
+show('Live updates', 'WebSocket' in window ? 'Supported' : 'Not available', 'WebSocket' in window);
+
+try {
+  var visits = Number(localStorage.getItem('tvTestVisits') || 0) + 1;
+  localStorage.setItem('tvTestVisits', visits);
+  show('Remembers me', 'Visit number ' + visits, true);
+} catch (e) { show('Remembers me', 'Storage blocked', false); }
+
+if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+  show('Microphone', 'Checking...');
+  navigator.mediaDevices.enumerateDevices().then(function (list) {
+    var found = list.some(function (d) { return d.kind === 'audioinput'; });
+    show('Microphone', found ? 'One is listed' : 'None found', found);
+  }).catch(function () { show('Microphone', 'Blocked', false); });
+} else {
+  show('Microphone', 'Not available', false);
+}
+
+var mp3 = document.createElement('audio').canPlayType('audio/mpeg');
+show('MP3 audio', mp3 ? 'Supported' : 'Not available', !!mp3);
+
+var synth = window.speechSynthesis;
+function voiceCount() {
+  if (!synth) return show('Built-in voices', 'Not available', false);
+  var count = synth.getVoices().length;
+  show('Built-in voices', count + ' found', count > 0);
+}
+voiceCount();
+if (synth && synth.addEventListener) synth.addEventListener('voiceschanged', voiceCount);
+
+show('Sound test', 'Press button 1');
+show('Speech test', 'Press button 2');
+show('Full screen', 'Press button 3');
+show('Remote buttons', 'Press some keys');
+
+var audio;
+document.getElementById('bSound').onclick = function () {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    audio.resume().then(function () {
+      [440, 554, 659].forEach(function (freq, i) {
+        var osc = audio.createOscillator(), gain = audio.createGain();
+        var start = audio.currentTime + i * 0.22;
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, start);
+        gain.gain.exponentialRampToValueAtTime(0.3, start + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.5);
+        osc.connect(gain);
+        gain.connect(audio.destination);
+        osc.start(start);
+        osc.stop(start + 0.55);
+      });
+      show('Sound test', 'Played. Did you hear 3 notes?', true);
+    }).catch(function (e) { show('Sound test', 'Failed: ' + e.message, false); });
+  } catch (e) { show('Sound test', 'Failed: ' + e.message, false); }
+};
+
+var speech;
+document.getElementById('bVoice').onclick = function () {
+  if (!synth) return show('Speech test', 'Not available', false);
+  synth.cancel();
+  speech = new SpeechSynthesisUtterance('Hello Emma. What is your plan for today?');
+  var current = speech, started = false;
+  show('Speech test', 'Trying...');
+  current.onstart = function () { started = true; show('Speech test', 'Started. Did you hear it?', true); };
+  current.onerror = function (e) {
+    if (current === speech) { started = true; show('Speech test', 'Failed: ' + e.error, false); }
+  };
+  synth.speak(current);
+  setTimeout(function () {
+    if (!started && current === speech) show('Speech test', 'No response from the TV', false);
+  }, 5000);
+};
+
+document.getElementById('bFull').onclick = function () {
+  var el = document.documentElement;
+  if (!el.requestFullscreen) return show('Full screen', 'Not available', false);
+  el.requestFullscreen().then(function () { show('Full screen', 'Works', true); })
+    .catch(function () { show('Full screen', 'Blocked', false); });
+};
+
+var buttons = Array.prototype.slice.call(document.querySelectorAll('button'));
+var keys = [];
+addEventListener('keydown', function (e) {
+  if (e.repeat) return;
+  keys.push((e.key || '?') + ' (' + e.keyCode + ')');
+  keys = keys.slice(-6);
+  show('Remote buttons', keys.join(', '), true);
+  var step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+  if (step) {
+    e.preventDefault();
+    var at = buttons.indexOf(document.activeElement);
+    buttons[(at + step + buttons.length) % buttons.length].focus();
+  }
+});
+buttons[0].focus();
+
+var ctx = document.getElementById('orb').getContext('2d');
+var frames = 0, since = 0;
+function draw(t) {
+  ctx.clearRect(0, 0, 360, 360);
+  for (var r = 0; r < 3; r++) {
+    ctx.beginPath();
+    for (var a = 0; a <= 120; a++) {
+      var angle = a / 120 * Math.PI * 2;
+      var radius = 95 + r * 24 + Math.sin(angle * (r + 3) + t / (500 + r * 180)) * 8;
+      ctx.lineTo(180 + Math.cos(angle) * radius, 180 + Math.sin(angle) * radius);
+    }
+    ctx.strokeStyle = r === 1 ? '#ff8a3c' : '#f1ece0';
+    ctx.globalAlpha = 1 - r * 0.25;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  if (!since) since = t;
+  frames++;
+  if (t - since >= 2000) {
+    var fps = Math.round(frames * 1000 / (t - since));
+    show('Animation', fps + ' frames per second', fps >= 28);
+    frames = 0;
+    since = t;
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
